@@ -222,25 +222,26 @@ export class NoiseHandshake {
       dh_log('ck_after_se', this.chainingKey);
 
       // ← PSK：KDF3(ck, psk) → ck, tau, key
+      //
+      // WireGuard 协议规定：未使用预共享密钥模式时，psk 视为 32 字节全零字符串，
+      // 而 Noise_IKpsk2 的 psk token 必须**无条件执行**。wireguard-go 的
+      // ConsumeResponse 也没有 isZero(psk) 分支：
+      //     KDF3(&chainKey, &tau, &key, chainKey, handshake.presharedKey)
+      //     mixHash(&hash, &hash, tau)
+      // 原实现把「无 PSK」当成可以跳过这一步，派生出的 AEAD key 与服务端不一致，
+      // 表现为服务端已回 92 字节响应、本地 aead.Open 失败 → 永远握手失败。
       const pskIsZero: boolean = this.presharedKey.every((b: number): boolean => b === 0);
-      let keySE: Uint8Array;
-      if (!pskIsZero) {
-        dh_log('psk', this.presharedKey);
-        const pskKdf: Uint8Array[] = kdf3(this.chainingKey, this.presharedKey);
-        this.chainingKey = pskKdf[0];
-        const tau: Uint8Array = pskKdf[1];
-        keySE = pskKdf[2];
-        this.hash = mixHash(this.hash, tau);
-        dh_log('ck_after_psk', this.chainingKey);
-        dh_log('tau', tau);
-        dh_log('key_psk', keySE);
-        dh_log('hash_after_psk', this.hash);
-      } else {
-        // 无 PSK：用 KDF2 从 chainKey 派生 key
-        const kdfSE: Uint8Array[] = kdf2(this.chainingKey, new Uint8Array(0));
-        this.chainingKey = kdfSE[0];
-        keySE = kdfSE[1];
-      }
+      const pskValue: Uint8Array = pskIsZero ? new Uint8Array(32) : this.presharedKey;
+      dh_log('psk', pskValue);
+      const pskKdf: Uint8Array[] = kdf3(this.chainingKey, pskValue);
+      this.chainingKey = pskKdf[0];
+      const tau: Uint8Array = pskKdf[1];
+      const keySE: Uint8Array = pskKdf[2];
+      this.hash = mixHash(this.hash, tau);
+      dh_log('ck_after_psk', this.chainingKey);
+      dh_log('tau', tau);
+      dh_log('key_psk', keySE);
+      dh_log('hash_after_psk', this.hash);
 
       // ← empty：AEAD 解密空数据
       const encryptedNothing: Uint8Array = data.subarray(off, off + 16); off += 16;
