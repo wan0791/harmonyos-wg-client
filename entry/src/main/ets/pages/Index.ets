@@ -54,6 +54,7 @@ struct Index {
 
   private nativeSock: NativeSocket | null = null;
   private diagTimer: number = -1;
+  private pageVisible: boolean = false;
   private prefs: preferences.Preferences | null = null;
 
   async aboutToAppear(): Promise<void> {
@@ -65,7 +66,17 @@ struct Index {
   }
 
   onPageShow(): void {
+    this.pageVisible = true;
     this.checkScanResult();
+    if (this.isConnected) {
+      this.runDiagnostic();
+      this.startDiagTimer();
+    }
+  }
+
+  onPageHide(): void {
+    this.pageVisible = false;
+    this.stopDiagTimer();
   }
 
   private checkScanResult(): void {
@@ -534,6 +545,7 @@ struct Index {
 
   // ── 诊断 ──
   private startDiagTimer(): void {
+    if (!this.pageVisible || this.diagTimer >= 0) return;
     this.diagTimer = setInterval((): void => {
       this.runDiagnostic();
     }, 3000);
